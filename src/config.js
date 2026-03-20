@@ -15,7 +15,7 @@ module.exports = {
   unavailableKeywords: (process.env.UNAVAILABLE_KEYWORDS || 'coming soon,sold out,notify me,check back')
     .split(',').map(k => k.trim().toLowerCase()),
 
-  pollIntervalSeconds: parseInt(process.env.POLL_INTERVAL_SECONDS || '10', 10),
+  pollIntervalSeconds: parseInt(process.env.POLL_INTERVAL_SECONDS || '30', 10),
 
   gmail: {
     user: process.env.GMAIL_USER,
