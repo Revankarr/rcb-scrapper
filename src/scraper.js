@@ -1,6 +1,7 @@
 const puppeteer = require('puppeteer');
 
 const MAIN_SITE = 'https://www.royalchallengers.com';
+const TICKET_ROUTE = 'https://www.royalchallengers.com/tickets';
 
 let browser = null;
 
@@ -40,44 +41,96 @@ async function newTrackedPage() {
   return page;
 }
 
-/**
- * Every poll: visits https://www.royalchallengers.com and checks whether
- * a "Tickets" link has appeared anywhere on the page (nav, banner, body).
- *
- * Returns:
- *   { available: true,  ticketUrl, linkText }  — link appeared, go book!
- *   { available: false, reason }               — no ticket link yet
- *   { available: null,  error }                — page load error
- */
-async function checkTickets() {
+// Check main site for a ticket link in the nav/page
+async function checkMainSite() {
   let page = null;
   try {
     page = await newTrackedPage();
     await page.goto(MAIN_SITE, { waitUntil: 'networkidle2', timeout: 30000 });
     await new Promise(r => setTimeout(r, 2000));
 
-    const result = await page.evaluate(() => {
+    return await page.evaluate(() => {
+      const pageText = document.body.innerText;
       const anchors = Array.from(document.querySelectorAll('a'));
       for (const a of anchors) {
         const text = (a.innerText || '').toLowerCase().trim();
         const href = (a.href || '').toLowerCase();
         if (text.includes('ticket') || href.includes('ticket')) {
-          return { found: true, href: a.href, linkText: a.innerText.trim() };
+          return { found: true, href: a.href, linkText: a.innerText.trim(), pageText };
         }
       }
-      return { found: false };
+      return { found: false, pageText };
     });
+  } finally {
+    if (page) await page.close().catch(() => {});
+  }
+}
 
-    if (result.found) {
-      return { available: true, ticketUrl: result.href, linkText: result.linkText };
+// Check /tickets route directly — fires if it stops redirecting to merchandise
+async function checkTicketRoute() {
+  let page = null;
+  try {
+    page = await newTrackedPage();
+    await page.goto(TICKET_ROUTE, { waitUntil: 'networkidle2', timeout: 30000 });
+    await new Promise(r => setTimeout(r, 2000));
+
+    const finalUrl = page.url();
+    // If it redirected away from the ticket route (e.g. to /merchandise), not available
+    if (!finalUrl.includes('ticket')) {
+      return { found: false };
     }
 
-    return { available: false, reason: 'No ticket link on page — not on sale yet' };
+    // Still on a ticket URL — check for buy/book signals
+    const { hasTicketContent, pageText } = await page.evaluate(() => {
+      const text = document.body.innerText.toLowerCase();
+      return {
+        hasTicketContent: (
+          text.includes('buy') ||
+          text.includes('book') ||
+          text.includes('add to cart') ||
+          text.includes('select')
+        ),
+        pageText: document.body.innerText,
+      };
+    });
+
+    return hasTicketContent
+      ? { found: true, href: finalUrl, linkText: 'Tickets page is live', pageText }
+      : { found: false, pageText };
+  } finally {
+    if (page) await page.close().catch(() => {});
+  }
+}
+
+/**
+ * Runs both checks in parallel. Either one triggering counts as available.
+ *
+ * Returns:
+ *   { available: true,  ticketUrl, linkText }
+ *   { available: false, reason }
+ *   { available: null,  error }
+ */
+async function checkTickets() {
+  try {
+    const [mainResult, routeResult] = await Promise.allSettled([
+      checkMainSite(),
+      checkTicketRoute(),
+    ]);
+
+    const main = mainResult.status === 'fulfilled' ? mainResult.value : { found: false };
+    const route = routeResult.status === 'fulfilled' ? routeResult.value : { found: false };
+
+    if (main.found) {
+      return { available: true, ticketUrl: main.href, linkText: main.linkText, mainPageText: main.pageText, routePageText: route.pageText };
+    }
+    if (route.found) {
+      return { available: true, ticketUrl: route.href, linkText: route.linkText, mainPageText: main.pageText, routePageText: route.pageText };
+    }
+
+    return { available: false, reason: 'No ticket link on main site and /tickets still redirecting', mainPageText: main.pageText, routePageText: route.pageText };
   } catch (err) {
     browser = null;
     return { available: null, error: err.message };
-  } finally {
-    if (page) await page.close().catch(() => {});
   }
 }
 

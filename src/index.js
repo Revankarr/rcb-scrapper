@@ -83,6 +83,22 @@ app.get('/check-now', async (_req, res) => {
   res.json(result);
 });
 
+// Show scraped page text from last poll (both sources)
+app.get('/page-text', (_req, res) => {
+  const r = state.lastResult;
+  if (!r) return res.json({ error: 'No poll result yet' });
+
+  const out = [
+    '=== MAIN SITE (www.royalchallengers.com) ===',
+    r.mainPageText || '(no text captured)',
+    '',
+    '=== TICKETS ROUTE (/tickets) ===',
+    r.routePageText || '(no text captured)',
+  ].join('\n');
+
+  res.type('text/plain').send(out);
+});
+
 // ── Boot ──────────────────────────────────────────────────────────────────────
 app.listen(config.port, () => {
   console.log(`\n${'─'.repeat(60)}`);
