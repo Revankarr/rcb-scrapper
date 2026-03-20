@@ -1,0 +1,23 @@
+{
+  "name": "rcb-ticket-watcher",
+  "version": "1.0.0",
+  "description": "RCB ticket availability watcher with Gmail + SMS alerts",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "nodemailer": "^6.9.13",
+    "node-cron": "^3.0.3",
+    "puppeteer": "^22.8.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
