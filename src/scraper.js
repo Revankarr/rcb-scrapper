@@ -1,11 +1,8 @@
 const puppeteer = require('puppeteer');
-const config = require('./config');
 
 const MAIN_SITE = 'https://www.royalchallengers.com';
 
 let browser = null;
-// Discovered ticket URL — starts null, gets populated by discoverTicketUrl()
-let discoveredTicketUrl = null;
 
 async function getBrowser() {
   if (!browser || !browser.connected) {
@@ -14,7 +11,7 @@ async function getBrowser() {
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage', // required on Railway/Linux
+        '--disable-dev-shm-usage',
         '--disable-gpu',
       ],
     });
@@ -44,87 +41,41 @@ async function newTrackedPage() {
 }
 
 /**
- * Scrapes the RCB main nav to find a "Tickets" menu link.
- * Returns the href if found, null otherwise.
+ * Every poll: visits https://www.royalchallengers.com and checks whether
+ * a "Tickets" link has appeared anywhere on the page (nav, banner, body).
+ *
+ * Returns:
+ *   { available: true,  ticketUrl, linkText }  — link appeared, go book!
+ *   { available: false, reason }               — no ticket link yet
+ *   { available: null,  error }                — page load error
  */
-async function discoverTicketUrl() {
+async function checkTickets() {
   let page = null;
   try {
     page = await newTrackedPage();
     await page.goto(MAIN_SITE, { waitUntil: 'networkidle2', timeout: 30000 });
     await new Promise(r => setTimeout(r, 2000));
 
-    // Find all <a> tags whose text or href contains "ticket"
-    const found = await page.evaluate(() => {
+    const result = await page.evaluate(() => {
       const anchors = Array.from(document.querySelectorAll('a'));
       for (const a of anchors) {
-        const text = (a.innerText || '').toLowerCase();
+        const text = (a.innerText || '').toLowerCase().trim();
         const href = (a.href || '').toLowerCase();
         if (text.includes('ticket') || href.includes('ticket')) {
-          return a.href; // absolute URL from the browser
+          return { found: true, href: a.href, linkText: a.innerText.trim() };
         }
       }
-      return null;
+      return { found: false };
     });
 
-    if (found) {
-      console.log(`[Discovery] Found ticket link in nav: ${found}`);
-    } else {
-      console.log(`[Discovery] No "ticket" link found in nav on ${MAIN_SITE}`);
+    if (result.found) {
+      return { available: true, ticketUrl: result.href, linkText: result.linkText };
     }
 
-    return found;
-  } catch (err) {
-    console.error('[Discovery] Error scraping nav:', err.message);
-    return null;
-  } finally {
-    if (page) await page.close().catch(() => {});
-  }
-}
-
-/**
- * Returns:
- *   { available: true,  url, matchedKeyword, pageText }  — tickets found
- *   { available: false, url, reason, pageText }           — not yet
- *   { available: null,  url, error }                      — page error
- */
-async function checkTickets() {
-  // Use discovered URL > env config URL
-  const url = discoveredTicketUrl || config.ticketUrl;
-  let page = null;
-
-  try {
-    page = await newTrackedPage();
-    await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
-    await new Promise(r => setTimeout(r, 2000));
-
-    const finalUrl = page.url();
-    const pageText = await page.evaluate(() => document.body.innerText.toLowerCase());
-
-    // 1. Check for any unavailable keyword first — strong negative signal
-    for (const keyword of config.unavailableKeywords) {
-      if (pageText.includes(keyword)) {
-        return { available: false, url: finalUrl, reason: `Found "${keyword}" on page`, pageText };
-      }
-    }
-
-    // 2. Check for positive availability keywords
-    for (const keyword of config.availableKeywords) {
-      if (pageText.includes(keyword)) {
-        return { available: true, url: finalUrl, matchedKeyword: keyword, pageText };
-      }
-    }
-
-    // 3. Neither — do NOT alert, stay quiet
-    return {
-      available: false,
-      url: finalUrl,
-      reason: 'No known keywords found — check /page-text to calibrate',
-      pageText,
-    };
+    return { available: false, reason: 'No ticket link on page — not on sale yet' };
   } catch (err) {
     browser = null;
-    return { available: null, url, error: err.message };
+    return { available: null, error: err.message };
   } finally {
     if (page) await page.close().catch(() => {});
   }
@@ -135,13 +86,4 @@ async function closeBrowser() {
   browser = null;
 }
 
-function getDiscoveredUrl() {
-  return discoveredTicketUrl;
-}
-
-async function runDiscovery() {
-  discoveredTicketUrl = await discoverTicketUrl();
-  return discoveredTicketUrl;
-}
-
-module.exports = { checkTickets, closeBrowser, runDiscovery, getDiscoveredUrl };
+module.exports = { checkTickets, closeBrowser };
